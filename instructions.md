@@ -1,29 +1,31 @@
 # Setup instructions
 
-Step-by-step setup for Token Glance, from an empty Google Cloud project to the
-glance on your wrist. Written so a person or a coding agent (Claude Code,
+Step-by-step setup for Token Glance, from nothing to the glance on
+your wrist. Written so a person or a coding agent (Claude Code,
 Cursor, Codex, ...) can follow it top to bottom. Read the [README](README.md)
 first for how the pieces fit together.
 
-> **Agents:** run the steps in order and check each one's expected result
+> **Agents:** run the steps in order, including the ones in the generated
+> `DEPLOY.md`, and check each one's expected result
 > before moving on. Never print, log, commit or paste the values of
 > `CLAUDE_TOKEN` or `TOKEN`. Read them from `~/.claude/token-glance/env` with
 > `source`, and pass them to commands through variables or files. Steps marked
 > **(you)** need the person at the keyboard: a browser sign-in, a payment
 > method, or the physical watch.
 
-Time: about 45 minutes. Cost: cents per month; a billing account is
-required.
+Time: about 45 minutes. Cost: depends on the host you pick in step 2,
+from cents to a few dollars a month.
 
 ## 0. Prerequisites
 
 - A Claude Pro or Max subscription.
 - A Garmin watch with Connect IQ glances. The supported ones are
-  listed in the [README](README.md#supported-models); for another see step 7.
+  listed in the [README](README.md#supported-models); for another see step 5.
 - macOS, Linux or Windows (WSL) with:
   - [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude`)
-  - [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) (`gcloud`)
-  - Node.js 22 (only to sanity-check the relay locally; optional)
+  - The tools for the host you pick in step 2 (Docker, `fly` or `gcloud`);
+    its guide lists them
+  - Node.js 22 (only to run the relay locally with `npm run dev`; optional)
   - Java 17+ (the Connect IQ compiler needs it)
   - [Connect IQ SDK Manager](https://developer.garmin.com/connect-iq/sdk/):
     install the latest SDK and the device files for your watch. **(you)**,
@@ -55,119 +57,36 @@ unset t
 claude setup-token
 ```
 
-Fill `GCP_ACCOUNT` (your Google account email) now. `GCP_PROJECT`,
-`GCP_SERVICE_ACCOUNT` and `GCP_BUCKET` are set in step 2.
-
-Expected: `grep -c '=.\+' ~/.claude/token-glance/env` counts at least 3
+Expected: `grep -c '=.\+' ~/.claude/token-glance/env` counts at least 2
 filled lines.
 
-## 2. Google Cloud project
+## 2. Deploy the relay
 
-**(you)** Sign in, then create the project and link billing:
+Pick where the relay runs. It is one Docker image, so any host that runs
+containers with 1 GB of memory works (it starts the Claude Code binary, which
+rules out edge and serverless functions).
 
-```bash
-gcloud auth login
-```
+| Host | Polling | Storage | Cost |
+|---|---|---|---|
+| `docker`: your own always-on machine (home server, NAS, VPS) | built in | Docker volume | your machine; needs HTTPS in front (Tailscale Funnel or your own domain) |
+| `fly`: Fly.io, one always-on machine | built in | Fly volume | a few dollars a month |
+| `cloud-run`: Google Cloud Run, scales to zero | Cloud Scheduler | mounted bucket | cents a month; billing account required |
+| `other`: Railway, Render, Koyeb, ... | built in, or an outside scheduler | volume, or another storage driver | depends on the host |
 
-```bash
-source ~/.claude/token-glance/env
-export CLOUDSDK_CORE_ACCOUNT="$GCP_ACCOUNT"
-export PROJECT=token-glance-$RANDOM     # project ids are global; pick your own
-gcloud projects create "$PROJECT"
-gcloud billing accounts list            # (you) pick one
-gcloud billing projects link "$PROJECT" --billing-account=<ACCOUNT_ID>
-export CLOUDSDK_CORE_PROJECT="$PROJECT"
-```
-
-Write the values of `GCP_PROJECT=$PROJECT`,
-`GCP_SERVICE_ACCOUNT=usage-relay@$PROJECT.iam.gserviceaccount.com` and
-`GCP_BUCKET=$PROJECT-usage` into the env file, then `source` it again.
-
-Keep `CLOUDSDK_CORE_ACCOUNT` and `CLOUDSDK_CORE_PROJECT` exported for every
-command below, so gcloud never targets a different default account.
-
-Enable the APIs:
+**(you)** Pick one, then write its guide:
 
 ```bash
-gcloud services enable cloudfunctions.googleapis.com run.googleapis.com \
-  cloudbuild.googleapis.com artifactregistry.googleapis.com \
-  storage.googleapis.com secretmanager.googleapis.com \
-  cloudscheduler.googleapis.com
+./relay/setup.sh            # asks; or pass the host: ./relay/setup.sh fly
 ```
 
-### Service account and bucket
+This writes `DEPLOY.md` in the repo root (gitignored): the steps for that host
+and the checks at the end. Follow it from the top. Run the script again to
+switch hosts.
 
-The relay keeps its one JSON file in a private bucket. Soft delete is off, so
-the overwrite every 10 minutes does not pile up old copies. The role is
-`objectUser` because overwriting needs delete permission, and a missing file
-only reads as 404 (rather than 403) with list permission.
+Expected: `RELAY_URL` is in the env file and the checks at the end of
+`DEPLOY.md` pass.
 
-```bash
-gcloud iam service-accounts create usage-relay --display-name="Token Glance relay"
-SA="usage-relay@$PROJECT.iam.gserviceaccount.com"
-gcloud storage buckets create "gs://$GCP_BUCKET" --location=europe-west4 \
-  --uniform-bucket-level-access --public-access-prevention --soft-delete-duration=0
-gcloud storage buckets add-iam-policy-binding "gs://$GCP_BUCKET" \
-  --member="serviceAccount:$SA" --role=roles/storage.objectUser
-```
-
-### Claude token in Secret Manager
-
-Pipe it from the env file so it never appears on the command line:
-
-```bash
-source ~/.claude/token-glance/env
-printf '%s' "$CLAUDE_TOKEN" | gcloud secrets create claude-token --data-file=-
-gcloud secrets add-iam-policy-binding claude-token \
-  --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
-```
-
-## 3. Deploy the relay
-
-```bash
-./relay/deploy.sh
-```
-
-The script reads everything from the env file and prints the function URL
-when done (first deploy takes a few minutes). Write it into the env file as
-`RELAY_URL=https://...`.
-
-If deploy fails on permissions for the Cloud Build service account, grant
-`roles/cloudbuild.builds.builder` to
-`<PROJECT_NUMBER>-compute@developer.gserviceaccount.com` and retry.
-
-Expected:
-
-```bash
-source ~/.claude/token-glance/env
-curl -s -o /dev/null -w '%{http_code}\n' "$RELAY_URL/usage"                                    # 401
-curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" "$RELAY_URL/usage"  # 204 (no data yet)
-curl -s -X POST -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" "$RELAY_URL/poll"  # 204, ~7 s
-curl -s -H "Authorization: Bearer $TOKEN" "$RELAY_URL/usage"                                   # {"h5":..,"r5":..,...}
-```
-
-A 500 from `/poll` means the Claude call failed; check
-`gcloud functions logs read usage-relay --gen2 --region=europe-west4`.
-
-## 4. Scheduler
-
-Polls every 10 minutes. The header is passed from a file so the token stays
-off the command line:
-
-```bash
-source ~/.claude/token-glance/env
-h=$(mktemp); printf -- '--headers: "Authorization=Bearer %s"\n' "$TOKEN" > "$h"
-gcloud scheduler jobs create http usage-poll --location=europe-west1 \
-  --schedule='*/10 * * * *' --time-zone=Etc/UTC \
-  --uri="$RELAY_URL/poll" --http-method=POST \
-  --attempt-deadline=90s --flags-file="$h" --format=none
-rm -f "$h"
-```
-
-Expected: `gcloud scheduler jobs run usage-poll --location=europe-west1`,
-wait 15 seconds, then `/usage` returns a fresh `ts`.
-
-## 5. Developer key
+## 3. Developer key
 
 Connect IQ builds are signed with a key you create once. Keep it; a new key
 means reinstalling the app.
@@ -182,7 +101,7 @@ cd ..
 
 `watch/developer_key` is gitignored.
 
-## 6. Build the watch app
+## 4. Build the watch app
 
 Sideloaded apps cannot be configured from Garmin Connect, so the relay host
 and token are compiled in:
@@ -218,7 +137,7 @@ Optional, in the simulator: start it from the SDK Manager, then
 Launch in Glance Mode** to see the glance. The background fetch only fires
 after you confirm its dialog.
 
-## 7. Other watch models
+## 5. Other watch models
 
 Add your device id to `<iq:products>` in `watch/manifest.xml` and to the loop
 in `watch/build.sh`. Device ids are the folder names under the SDK's
@@ -227,7 +146,7 @@ Check the launcher icon size the device wants (see `resources-venu441mm/` for
 an override example). Colour screens count as AMOLED; for a 64-colour screen
 other than 260x260 or 280x280, add its family to `monkey.jungle` too.
 
-## 8. Sideload to the watch (you)
+## 6. Sideload to the watch (you)
 
 1. Connect the watch by USB.
 2. macOS: open [OpenMTP](https://openmtp.ganeshrvel.com/) (the watch uses MTP
@@ -241,11 +160,12 @@ the glance shows your percentages. Before that it shows `Waiting for data`.
 
 ## Maintenance
 
-- **Rotate the relay token:** generate a new `TOKEN` (step 1), redeploy
-  (step 3), update the scheduler header the same way as step 4 but with
-  `gcloud scheduler jobs update http usage-poll --location=europe-west1` and
-  `--update-headers:` in the flags file, rebuild and resideload the watch (steps 6 and 8).
+Host-specific commands are under **Updating** in your `DEPLOY.md`.
+
+- **Rotate the relay token:** generate a new `TOKEN` (step 1), update it on
+  the relay (and the scheduler, on Cloud Run), then rebuild and resideload
+  the watch (steps 4 and 6).
 - **Claude token expires after a year:** run `claude setup-token` again,
-  then `printf '%s' "$CLAUDE_TOKEN" | gcloud secrets versions add claude-token --data-file=-`.
-  The function picks up `latest` on its next cold start; redeploy to force it.
-- **Turn it off:** `gcloud scheduler jobs pause usage-poll --location=europe-west1`.
+  paste it into the env file, and update `CLAUDE_CODE_OAUTH_TOKEN` on the
+  relay.
+- **Update the relay:** pull, then redeploy the way `DEPLOY.md` describes.
