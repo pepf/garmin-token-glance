@@ -40,16 +40,16 @@ For any other model, see step 7 of [instructions.md](instructions.md).
 ```mermaid
 flowchart LR
     you(["👤 You"]) --> watch["⌚ Garmin watch"] --> relay
-    subgraph gcp["Google Cloud"]
-        relay["Relay function"]
-        relay <--> bucket[("Storage bucket")]
-        sched["Scheduler"] --> relay
+    subgraph host["Your host (Docker, Fly.io, Cloud Run, ...)"]
+        relay["Relay"]
+        relay <--> store[("Storage")]
+        sched["10-minute poll"] --> relay
     end
     relay --> claude["Claude"]
 
     classDef accent fill:#D97757,stroke:#B85C3E,color:#fff
     class relay accent
-    style gcp fill:none,stroke:#888,stroke-dasharray:4
+    style host fill:none,stroke:#888,stroke-dasharray:4
 ```
 
 ### Flow
@@ -62,15 +62,15 @@ sequenceDiagram
     participant Claude
 
     loop Every 10 minutes
-        Note over Relay: Scheduler calls POST /poll
+        Note over Relay: Built-in timer, or a scheduler calling POST /poll
         Relay->>Claude: One tiny Haiku turn
         Claude-->>Relay: 5h and 7d usage
-        Note over Relay: Save to bucket
+        Note over Relay: Save to storage
     end
 
     loop Every 5 minutes
         Watch->>Relay: GET /usage
-        Note over Relay: Read from bucket
+        Note over Relay: Read from storage
         Relay-->>Watch: Latest usage
         Note over Watch: Store snapshot
     end
@@ -79,18 +79,20 @@ sequenceDiagram
     Watch-->>You: Usage, time to reset, pace
 ```
 
-1. Cloud Scheduler calls the relay's `/poll` every 10 minutes.
+1. Every 10 minutes the relay polls, on a timer of its own or, on hosts that
+   scale to zero, when a scheduler calls its `/poll`.
 2. The relay runs one minimal Claude Code turn with your `claude setup-token`
    token. The response stream includes a `rate_limit_event` carrying your
    account-wide 5-hour and 7-day usage. It stores the numbers as one small
-   JSON file in a private bucket.
+   JSON file (a Docker volume, or a bucket mounted on Cloud Run).
 3. The watch fetches `/usage` in the background every 5 minutes (through the
    phone's Garmin Connect app) and draws the glance from the stored snapshot.
    Countdowns and the pace tick are computed on the watch, so they stay right
    between fetches.
 
 The limits are account-wide, so it covers the desktop app, the CLI and
-claude.ai. Nothing runs on your computer. Each poll costs under 1,000 Haiku
+claude.ai. Nothing runs on your computer unless you choose to host the relay
+there. Each poll costs under 1,000 Haiku
 tokens against your own limits.
 
 Caveat: `rate_limit_event` is not a documented API. If a Claude Code update
@@ -100,7 +102,7 @@ drops it, `/poll` returns 500 and the watch keeps showing the last data.
 
 | Path | What |
 |---|---|
-| `relay/` | Cloud Function (`index.js`, ~70 lines) and `deploy.sh` |
+| `relay/` | [Nitro](https://nitro.build) server (`server/`, ~100 lines), `Dockerfile`, and a deploy guide per host in `deploy/` |
 | `watch/` | Connect IQ app in Monkey C (glance, detail and summary pages, background fetch) |
 | `env.example` | Template for `~/.claude/token-glance/env`, which holds all secrets |
 | `SPEC.md` | Design notes and decisions |
@@ -108,9 +110,15 @@ drops it, `/poll` returns 500 and the watch keeps showing the last data.
 
 ## Setup
 
-See [instructions.md](instructions.md). It covers the Google Cloud project,
-the Claude token, deploying the relay, the scheduler, building the watch app
-and sideloading it. You can hand it to a coding agent (Claude Code or
+See [instructions.md](instructions.md). It covers the Claude token, picking
+a host for the relay (`./relay/setup.sh` writes a `DEPLOY.md` with the steps
+for yours), building the watch app and sideloading it.
+
+The relay is one Docker image. It runs on any host that runs containers with
+1 GB of memory: your own machine, Fly.io, Google Cloud Run, Railway, Render
+and similar. Edge and serverless functions (Cloudflare Workers, Vercel,
+Supabase Edge Functions) cannot run it: the relay starts the Claude Code
+binary, which is about 375 MB. You can hand it to a coding agent (Claude Code or
 similar) and have it walk you through.
 
 ## Installing on your watch (sideload)
@@ -139,10 +147,10 @@ To remove, use Garmin Express or the Connect IQ store on the watch.
 ## Security
 
 - No secrets are in this repository. They live in
-  `~/.claude/token-glance/env` (mode 600), in Secret Manager, and in your
+  `~/.claude/token-glance/env` (mode 600), in your host's secrets, and in your
   local, gitignored `properties.xml`.
 - The relay token is only ever sent in the `Authorization` header, never in a
-  URL, because Cloud Run access logs record full URLs.
+  URL, because host access logs often record full URLs.
 - The Claude token is valid for one year. Revoke it at
   claude.ai/settings/claude-code if it leaks.
 - Your Connect IQ `developer_key` signs your builds. Keep it out of git.
