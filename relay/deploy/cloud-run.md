@@ -107,6 +107,10 @@ gcloud run services describe token-glance-relay --region=europe-west4 --format='
 
 Write the printed URL into the env file as `RELAY_URL=https://...`.
 
+Public access takes a few minutes to reach all of Google's front ends after
+the first deploy. Until then some requests get an HTML `401 Unauthorized`
+page from Google rather than the relay's empty 401; wait and retry.
+
 If the deploy fails on permissions for the Cloud Build service account, grant
 `roles/cloudbuild.builds.builder` to
 `<PROJECT_NUMBER>-compute@developer.gserviceaccount.com` and retry.

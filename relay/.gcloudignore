@@ -1,0 +1,5 @@
+.gcloudignore
+node_modules/
+.output/
+.nitro/
+.data/
