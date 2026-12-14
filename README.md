@@ -142,6 +142,9 @@ compiled in from `watch/resources/properties/properties.xml` (gitignored).
 
 To update, copy the new `.prg` into `GARMIN/APPS/` and unplug. The old one is
 usually not listed there: newer watches move installed apps to hidden storage.
+An update keeps the relay host and token the watch already has, so if either
+changed, also delete the app's `.SET` file in `GARMIN/APPS/SETTINGS/` before
+unplugging. The watch then uses the values compiled into the new build.
 To remove, use Garmin Express or the Connect IQ store on the watch.
 
 ## Security

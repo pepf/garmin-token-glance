@@ -158,13 +158,18 @@ other than 260x260 or 280x280, add its family to `monkey.jungle` too.
 Expected: within about 5 minutes, with the phone and Garmin Connect nearby,
 the glance shows your percentages. Before that it shows `Waiting for data`.
 
+Updating an installed app works the same way, with one catch: the watch keeps
+the relay host and token it already has. When either changed, delete the
+app's `.SET` file in `GARMIN/APPS/SETTINGS/` before unplugging.
+
 ## Maintenance
 
 Host-specific commands are under **Updating** in your `DEPLOY.md`.
 
 - **Rotate the relay token:** generate a new `TOKEN` (step 1), update it on
   the relay (and the scheduler, on Cloud Run), then rebuild and resideload
-  the watch (steps 4 and 6).
+  the watch (steps 4 and 6), deleting the app's `.SET` file as step 6
+  describes.
 - **Claude token expires after a year:** run `claude setup-token` again,
   paste it into the env file, and update `CLAUDE_CODE_OAUTH_TOKEN` on the
   relay.
