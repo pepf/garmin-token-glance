@@ -1,2 +1,5 @@
-node_modules
-.git
+.gcloudignore
+node_modules/
+.output/
+.nitro/
+.data/

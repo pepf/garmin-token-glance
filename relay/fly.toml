@@ -1,0 +1,21 @@
+# Fly.io config, see relay/deploy/fly.md. The app name is passed with --app.
+
+[env]
+  PORT = "8080"
+
+[[mounts]]
+  source = "data"
+  destination = "/data"
+
+# One machine that never stops, so the built-in 10-minute poll keeps running.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1

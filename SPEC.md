@@ -15,13 +15,13 @@ and starts from the data source.
 |---|---|
 | Metric | Subscription limit usage: 5-hour and 7-day percentage plus reset time. No cost, no token counts. |
 | Audience | Me. Keep two seams for a store release (below), build nothing else for it. |
-| Backend | One small function in the existing `token-glance` GCP project. |
+| Backend | One small Nitro server in one Docker image, so people can host it where it suits them. First ran as a Cloud Function in my `token-glance` GCP project. |
 | Tap-through | Two pages: the numbers, then a summary in words. Timeline chart is a later feature. |
 
 ## How it works
 
 ```
-Cloud Scheduler ──POST /poll──▶ relay (1 function, 1 file) ──GET /usage──▶ watch
+timer or scheduler ──poll──▶ relay (Nitro, Docker) ──GET /usage──▶ watch
  (every 10 min)        │                                        (every 5 min)
                        └─ one minimal Claude Code turn via the Agent SDK
 ```
@@ -43,15 +43,16 @@ The same JSON travels both hops and is all the watch ever stores.
 
 ## 1. Poller: inside the relay
 
-There is no separate sender. Cloud Scheduler job `usage-poll` (europe-west1)
-POSTs to the relay's `/poll` every 10 minutes, and the relay reads the limits
-itself:
+There is no separate sender. Every 10 minutes the relay reads the limits
+itself: from a Nitro scheduled task on hosts that stay up, or when an outside
+scheduler (Cloud Scheduler on Cloud Run) POSTs to `/poll` on hosts that scale
+to zero (`BUILTIN_CRON=off`):
 
 1. Run one stripped-down Claude Code turn through the Node Agent SDK
    (`@anthropic-ai/claude-agent-sdk`): Haiku, one-line system prompt, no
    tools, no settings, no session persistence. It authenticates with the
    long-lived token from `claude setup-token`, supplied as
-   `CLAUDE_CODE_OAUTH_TOKEN` from Secret Manager secret `claude-token`.
+   `CLAUDE_CODE_OAUTH_TOKEN` from the host's secrets.
 2. Take the `rate_limit_event` message. `rate_limit_info.unifiedWindows` holds
    `five_hour` and `seven_day`, each with `utilization` (a fraction, 0.03 =
    3%) and `resetsAt` (unix seconds). `unifiedWindows` is not in the SDK's
@@ -59,31 +60,43 @@ itself:
 3. Write `{h5, r5, d7, r7, ts}` to the document. If the event is missing the
    request fails with a 500 and nothing is written.
 
-Measured: about 7 seconds per poll and under 1,000 Haiku tokens, so roughly
+Measured: 3 to 7 seconds per poll and under 1,000 Haiku tokens, so roughly
 140k Haiku tokens a day against my own limit.
 
 The Claude token is valid for one year and can be revoked at
-claude.ai/settings/claude-code. It lives in Secret Manager and in
+claude.ai/settings/claude-code. It lives in the host's secrets and in
 `~/.claude/token-glance/env` on the Mac (mode 600), nowhere else.
 
-## 2. Relay: `relay/index.js`
+## 2. Relay: `relay/`
 
-One Cloud Functions gen2 HTTP function, no framework. 1 GiB memory, because
-the Agent SDK starts the Claude Code binary.
+A [Nitro](https://nitro.build) v3 server (`server/`), built with the
+`node-server` preset into one Docker image. 1 GiB memory, because the Agent
+SDK starts the Claude Code binary. That binary (about 375 MB, a child
+process) is why the relay needs a container host and cannot run on edge or
+serverless functions. `traceDeps` in `nitro.config.ts` copies it into the
+build output, since the bundler cannot see the per-platform package.
 
 | Request | Behaviour |
 |---|---|
-| `POST /poll` | Check bearer token. Read the limits (section 1), add `ts`, write to bucket object `usage/<sha256(token)>.json`. |
+| `POST /poll` | Check bearer token. Read the limits (section 1), add `ts`, write to storage key `usage/<sha256(token)>.json`. |
 | `GET /usage` | Check bearer token. Return the object, or `204` if none. `Cache-Control: no-store`. |
 
 - Auth is `Authorization: Bearer <token>`, compared against a single `TOKEN`
-  env var. Never a query parameter: Cloud Run access logs record full URLs.
-  The scheduler job sends the same header.
+  env var. Never a query parameter: host access logs often record full URLs.
+  An outside scheduler sends the same header.
 - The token is 26 characters of `[a-z2-7]`, generated locally. That alphabet is
   the only one the Garmin Connect settings keyboard can type.
-- One private Cloud Storage bucket, named by the `BUCKET` env var.
-- Deploy with `relay/deploy.sh`, which pins the personal GCP account and
-  project and hides gcloud output that would echo the token.
+- Storage is Nitro's `useKV("data")`, the unstorage `fs` driver on `/data`:
+  a Docker or Fly volume, or a Cloud Storage bucket mounted on Cloud Run.
+  Other unstorage drivers (S3, Redis) are a one-line config change.
+- `./relay/setup.sh` asks for the host and writes `DEPLOY.md` (gitignored)
+  from `relay/deploy/<host>.md` plus the shared checks. Hosts: own Docker
+  machine, Fly.io, Cloud Run, other Docker hosts.
+- Considered and rejected: calling the Messages API directly and reading the
+  `anthropic-ratelimit-unified-{5h,7d}-*` response headers that Claude Code
+  turns into `rate_limit_event`. It would run anywhere, but a subscription
+  token is only for the unmodified Claude Code binary (Claude Code legal and
+  compliance page), so the request would have to pose as Claude Code.
 
 The old `watch-glance-relay` service and its data should be deleted once this
 one works. The old dev token was written to access logs and must not be reused.
