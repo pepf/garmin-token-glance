@@ -92,7 +92,7 @@ printing `TOKEN`:
 source ~/.claude/token-glance/env
 export CLOUDSDK_ACTIVE_CONFIG_NAME=token-glance
 envfile=$(mktemp)
-printf 'TOKEN: "%s"\nBUILTIN_CRON: "off"\n' "$TOKEN" > "$envfile"
+printf 'TOKEN: "%s"\nTZ: "%s"\nBUILTIN_CRON: "off"\n' "$TOKEN" "$TZ" > "$envfile"
 gcloud run deploy token-glance-relay --source=relay --region=europe-west4 \
   --service-account="$GCP_SERVICE_ACCOUNT" --allow-unauthenticated \
   --memory=1Gi --cpu=1 --timeout=60s --min-instances=0 --max-instances=1 \

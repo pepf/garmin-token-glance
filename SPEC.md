@@ -16,7 +16,8 @@ and starts from the data source.
 | Metric | Subscription limit usage: 5-hour and 7-day percentage plus reset time. No cost, no token counts. |
 | Audience | Me. Keep two seams for a store release (below), build nothing else for it. |
 | Backend | One small Nitro server in one Docker image, so people can host it where it suits them. First ran as a Cloud Function in my `token-glance` GCP project. |
-| Tap-through | Two pages: the numbers, then a summary in words. Timeline chart is a later feature. |
+| Tap-through | Three pages: the numbers, a summary in words, then daily history. |
+| History | Day-level only, kept by the relay: percent of the weekly limit used per day, about two months. The watch shows this week against last week, styled like the native weekly charts. Hourly detail is what the main pages are for. |
 
 ## How it works
 
@@ -34,12 +35,15 @@ terminal and claude.ai. Nothing runs on the Mac.
 The same JSON travels both hops and is all the watch ever stores.
 
 ```json
-{"h5":42,"r5":1774209600,"d7":78,"r7":1774600000,"ts":1774200000}
+{"h5":42,"r5":1774209600,"d7":78,"r7":1774600000,"ts":1774200000,"days":[9,0,14,22,6]}
 ```
 
 - `h5`, `d7`: integer percent used, 0-100. Either may be absent.
 - `r5`, `r7`: reset time, unix seconds.
 - `ts`: set by the relay on write.
+- `days`: percent of the weekly limit used per calendar day, newest last, at
+  most 62. The last entry is the day of `ts` in the relay's `TZ`. Under 200
+  bytes.
 
 ## 1. Poller: inside the relay
 
@@ -57,8 +61,28 @@ to zero (`BUILTIN_CRON=off`):
    `five_hour` and `seven_day`, each with `utilization` (a fraction, 0.03 =
    3%) and `resetsAt` (unix seconds). `unifiedWindows` is not in the SDK's
    published types.
-3. Write `{h5, r5, d7, r7, ts}` to the document. If the event is missing the
-   request fails with a 500 and nothing is written.
+3. Write `{h5, r5, d7, r7, ts, days}` to the document. If the event is
+   missing the request fails with a 500 and nothing is written.
+
+### Daily history
+
+`days` is built from the previous document on every poll, so it needs no
+storage of its own:
+
+- Days that passed with no poll get a 0, then the series is cut to 62 entries,
+  enough for a calendar month against the last should the watch want it.
+- Today's entry grows by the rise in `d7` since the previous poll. Once the
+  previous `r7` has passed, the window has reset and all of the new `d7` is new
+  usage. A drop within a window counts as 0, never as negative usage.
+- Days sum into weeks and months: a full week of the entries is that week's
+  weekly-limit percentage, give or take a reset falling mid-week.
+- `utilization` comes with two decimals (0.05), so the raw value is no finer
+  than the whole percent; per-poll rises are 0 or a few points.
+- A sum of 5-hour rises was considered and left out: it adds a second series
+  without a question it answers better.
+- The day starts at midnight in `TZ` (an IANA name such as
+  `Europe/Amsterdam`, required, checked at start). It should be where the
+  watch is; the watch places the series by the date of `ts` on its own clock.
 
 Measured: 3 to 7 seconds per poll and under 1,000 Haiku tokens, so roughly
 140k Haiku tokens a day against my own limit.
@@ -79,7 +103,7 @@ build output, since the bundler cannot see the per-platform package.
 | Request | Behaviour |
 |---|---|
 | `POST /poll` | Check bearer token. Read the limits (section 1), add `ts`, write to storage key `usage/<sha256(token)>.json`. |
-| `GET /usage` | Check bearer token. Return the object, or `204` if none. `Cache-Control: no-store`. |
+| `GET /usage` | Check bearer token. Return the object, history included, or `204` if none. `Cache-Control: no-store`. |
 
 - Auth is `Authorization: Bearer <token>`, compared against a single `TOKEN`
   env var. Never a query parameter: host access logs often record full URLs.
@@ -120,10 +144,11 @@ same entry, and the bar gradient turns into bands.
 | `Fetch.mc` | Background delegate. One `makeWebRequest`, one `Background.exit()` with the payload, on every path. |
 | `GlanceView.mc` | Draws the glance from `Storage["snap"]`. |
 | `GlanceViewMono.mc` | The same glance for the Instinct, kept left of the subscreen. |
-| `Pages.mc` | The two pages behind the glance, for the system `ViewLoop`. |
+| `Pages.mc` | The three pages behind the glance, for the system `ViewLoop`. |
 | `DetailView.mc` | Draws the detail page from `Storage["snap"]`. |
 | `SummaryView.mc` | Draws the summary page: headline and advice. |
 | `Coach.mc` | Picks the headline and phrase from `Storage["snap"]`. |
+| `HistoryView.mc` | Draws the history page from `days` in `Storage["snap"]`. |
 
 Settings: `relayHost` and `token`, as app properties editable in Garmin
 Connect. `resources/properties/properties.xml` is gitignored and holds my real
@@ -203,6 +228,48 @@ left, and whether it is night.
 - Phrases must fit the Instinct: four lines, roughly 55 characters.
 - Needs both windows; otherwise it shows `Waiting for data`.
 
+### History page
+
+Static, after the summary page. On colour screens it follows the native
+weekly-chart glances: no title, a small icon near the top edge (the launcher
+icon scaled to 8% of the screen, `HistoryIcon`), the unit, one big number, and
+the chart in the rest of the screen.
+
+```
+            ✳
+       Token usage
+       10% avg.
+   ─────────────────── 20%
+    ▌▐ ▌▐
+   ··▌▐···········▐····     even share of the week
+   ─▌▐─▌▐────────▌▐─── 10
+    ▌▐ ▌▐ ▌▐ ▌▐ ▌▐ ▌▐ ▌
+   ───────────────────
+    S  M  T  W  T  F  S
+```
+
+- One pair of bars per weekday: last week grey, this week orange. The week
+  starts on the watch's first day of week.
+- Rounded bar tops, a top-to-bottom gradient (flat on 64-colour screens), at
+  most three gridlines with their values on the right.
+- The big number is this week's average per day so far, against the dotted
+  line at 100 / 7: a day that reaches it used an even day's share of the
+  weekly limit. A chart of deviations from that line was considered and left
+  out, because light days would fill it with long bars below.
+- Tapping a day's column shows that day's number on its own, without `avg.`
+  (last week's for a day this week has not reached); its letter turns white.
+  Tapping it again, or elsewhere, brings the average back.
+- Bars scale to the busiest day of the two weeks, never below 15, rounded up
+  to whole gridlines.
+- No month totals: the series supports them, but on the watch they were noise.
+- Instinct (no touch): no icon, gridlines or gradient; last week's bars are
+  outlines. The title reads `This week` with its total in the subscreen, and
+  `Last wk` with last week's total below it. A past week with a missing day
+  shows `--`.
+- The watch keeps no history of its own: it shows the relay's series from the
+  last snapshot. The relay polls with the phone out of reach, so its copy is
+  the complete one, and the watch stores daily values only, at most 62.
+
 ## Seams kept for later
 
 Only these. Each costs nothing now.
@@ -210,8 +277,8 @@ Only these. Each costs nothing now.
 - **Store release:** token and host are settings, not constants; the relay
   keys its document by token hash, so many users is a change to the auth check
   only.
-- **Timeline chart:** not prepared for. When wanted, the first thing to decide
-  is whether the relay keeps history or the watch samples for itself.
+- **Timeline chart:** decided as day-level history kept by the relay (see the
+  history page). Anything finer is not prepared for.
 - **Other providers:** not prepared for.
 
 ## Build order

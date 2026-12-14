@@ -26,7 +26,7 @@ Pipe the secrets in so they never appear on the command line:
 
 ```bash
 source ~/.claude/token-glance/env
-printf 'TOKEN=%s\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' "$TOKEN" "$CLAUDE_TOKEN" \
+printf 'TOKEN=%s\nCLAUDE_CODE_OAUTH_TOKEN=%s\nTZ=%s\n' "$TOKEN" "$CLAUDE_TOKEN" "$TZ" \
   | fly secrets import --app "$FLY_APP" --stage
 ```
 

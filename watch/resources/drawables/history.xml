@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<drawables>
+    <!-- The launcher icon again, small, for the top of the history page. -->
+    <bitmap id="HistoryIcon" filename="launcher_icon.svg" scaleX="8%" scaleRelativeTo="screen" />
+</drawables>
