@@ -41,6 +41,8 @@ class App extends Application.AppBase {
 
     //! Receives the Background.exit() payload. Failed fetches exit with the
     //! response code, which is not stored: the last good snapshot stays.
+    //! Only ever called in the foreground or glance process, never the background.
+    (:typecheck(disableBackgroundCheck))
     function onBackgroundData(data as Application.PersistableType) as Void {
         if (data instanceof Dictionary) {
             Application.Storage.setValue("snap", data as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);

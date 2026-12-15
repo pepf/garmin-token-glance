@@ -1,0 +1,9 @@
+project.manifest = manifest-instinct2.xml
+base.sourcePath = source;source-instinct2
+base.resourcePath = resources
+# Instinct 2 only (see manifest-instinct2.xml). Same rules as monkey.jungle, minus the Fenix families.
+# Anything else is AMOLED.
+base.excludeAnnotations = mono;mip
+semioctagon.excludeAnnotations = color;amoled;mip;narrowglance
+# resources-<device>/ and resources-<family>/ are picked up automatically: icons
+# differ in size and colour. The two Fenix Solar sizes share one.

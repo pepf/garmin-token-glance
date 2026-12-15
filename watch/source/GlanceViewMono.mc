@@ -4,7 +4,7 @@ import Toybox.WatchUi;
 
 //! Instinct Solar glance. The subscreen covers the right of the glance, so
 //! everything stays in the left column, each bar under its own value.
-(:glance, :mono)
+(:glance, :mono, :narrowglance)
 class GlanceView extends WatchUi.GlanceView {
 
     function initialize() {
