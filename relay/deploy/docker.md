@@ -22,7 +22,7 @@ docker build -t token-glance-relay relay
 set -a; source ~/.claude/token-glance/env; set +a
 CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN" docker run -d --name token-glance-relay \
   --restart unless-stopped -p 127.0.0.1:8080:8080 -v token-glance-data:/data \
-  -e TOKEN -e CLAUDE_CODE_OAUTH_TOKEN token-glance-relay
+  -e TOKEN -e CLAUDE_CODE_OAUTH_TOKEN -e TZ token-glance-relay
 ```
 
 `-e NAME` without a value copies it from the shell, so the secrets stay off

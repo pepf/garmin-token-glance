@@ -50,8 +50,28 @@ async function readLimits() {
   return out;
 }
 
+// About two calendar months: this one and the last, for the watch's history page.
+const DAYS = 62;
+
+// Calendar day of a unix time in the relay's TZ, as days since 1970.
+const dayNo = (ts: number) =>
+  Date.parse(new Intl.DateTimeFormat("en-CA", { timeZone: process.env.TZ }).format(ts * 1000)) / 86400000;
+
+// Percent of the weekly limit used per day, newest last; the last is the day of
+// out.ts. Each poll adds the rise in d7 since the previous one. Once the old
+// window has reset, all of the new d7 is new usage. A drop is never negative use.
+function days(prev: Record<string, any> | null, out: Record<string, number>): number[] {
+  const days: number[] = Array.isArray(prev?.days) ? prev.days.slice() : [0];
+  if (prev) for (let n = Math.min(dayNo(out.ts) - dayNo(prev.ts), DAYS); n > 0; n--) days.push(0);
+  if (prev?.d7 != null && out.d7 != null) {
+    days[days.length - 1] += prev.r7 <= out.ts ? out.d7 : Math.max(0, out.d7 - prev.d7);
+  }
+  return days.slice(-DAYS);
+}
+
 export async function poll(key: string) {
   const out = await readLimits();
   out.ts = Math.floor(Date.now() / 1000);
-  await store().setItem(key, out);
+  const prev = await store().getItem<Record<string, any>>(key);
+  await store().setItem(key, { ...out, days: days(prev, out) });
 }

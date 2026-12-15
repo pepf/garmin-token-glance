@@ -57,7 +57,15 @@ unset t
 claude setup-token
 ```
 
-Expected: `grep -c '=.\+' ~/.claude/token-glance/env` counts at least 2
+Write your time zone after `TZ=`, the one your watch is in. The relay
+starts each day of the usage history at midnight there:
+
+```bash
+tz=$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')   # e.g. Europe/Amsterdam
+sed -i.bak "s|^TZ=.*|TZ=$tz|" ~/.claude/token-glance/env && rm ~/.claude/token-glance/env.bak
+```
+
+Expected: `grep -c '=.\+' ~/.claude/token-glance/env` counts at least 3
 filled lines.
 
 ## 2. Deploy the relay

@@ -8,6 +8,7 @@ then set:
 |---|---|
 | Secret `TOKEN` | `TOKEN` from the env file |
 | Secret `CLAUDE_CODE_OAUTH_TOKEN` | `CLAUDE_TOKEN` from the env file |
+| Variable `TZ` | `TZ` from the env file, e.g. `Europe/Amsterdam` |
 | Memory | at least 1 GB (the relay starts the Claude Code binary) |
 | Port | `8080` (or whatever the host sets in `PORT`) |
 | Volume | persistent, mounted at `/data` |

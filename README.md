@@ -3,7 +3,8 @@
 A Garmin glance that shows how much of your Claude subscription limits you have
 used: the 5-hour and 7-day percentage, time until reset, and a pace tick that
 tells you whether you are burning faster than the window allows. Open it for
-the details, and swipe on for a bit of advice in words.
+the details, swipe on for a bit of advice in words, and once more for your
+daily usage, this week against last week. Tap a day to see its number.
 
 Sideloaded, for personal use. See [Supported models](#supported-models).
 
@@ -84,7 +85,9 @@ sequenceDiagram
 2. The relay runs one minimal Claude Code turn with your `claude setup-token`
    token. The response stream includes a `rate_limit_event` carrying your
    account-wide 5-hour and 7-day usage. It stores the numbers as one small
-   JSON file (a Docker volume, or a bucket mounted on Cloud Run).
+   JSON file (a Docker volume, or a bucket mounted on Cloud Run). The same
+   file keeps a daily history: how much of the weekly limit each day used,
+   for about two months, with days starting at midnight in your `TZ`.
 3. The watch fetches `/usage` in the background every 5 minutes (through the
    phone's Garmin Connect app) and draws the glance from the stored snapshot.
    Countdowns and the pace tick are computed on the watch, so they stay right
@@ -103,7 +106,7 @@ drops it, `/poll` returns 500 and the watch keeps showing the last data.
 | Path | What |
 |---|---|
 | `relay/` | [Nitro](https://nitro.build) server (`server/`, ~100 lines), `Dockerfile`, and a deploy guide per host in `deploy/` |
-| `watch/` | Connect IQ app in Monkey C (glance, detail and summary pages, background fetch) |
+| `watch/` | Connect IQ app in Monkey C (glance, detail, summary and history pages, background fetch) |
 | `env.example` | Template for `~/.claude/token-glance/env`, which holds all secrets |
 | `SPEC.md` | Design notes and decisions |
 | `instructions.md` | Step-by-step setup, written for you or a coding agent |
