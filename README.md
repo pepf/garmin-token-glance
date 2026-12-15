@@ -28,9 +28,17 @@ Sideloaded, for personal use. See [Supported models](#supported-models).
 | Venu 4 | 41 mm | `venu441mm` |
 | Venu 4, D2 Air X15 | 45 mm | `venu445mm` |
 | Instinct 3 Solar, Solar Tactical | 45, 50 mm | `instinct3solar45mm` |
+| Instinct 2, 2 Solar, 2 Dual Power | 45 mm | `instinct2` (a widget, see below) |
 
 Each build was checked in the Connect IQ simulator (glance and detail page). The
-Fenix and Instinct builds have not been tried on a real watch.
+Fenix and Instinct 3 builds have not been tried on a real watch. The Instinct 2
+build runs on a real Instinct 2 Solar.
+
+The Instinct 2 is API 3.4, where only widgets can have glances, so it builds as a
+widget from `watch/manifest-instinct2.xml` and `watch/monkey-instinct2.jungle`. Its
+glance bars run full width, under the subscreen, like the watch's own glances
+(`watch/source-instinct2/`).
+
 For any other model, see step 7 of [instructions.md](instructions.md).
 
 ## How it works
@@ -133,6 +141,7 @@ compiled in from `watch/resources/properties/properties.xml` (gitignored).
 2. Connect the watch to your computer with its USB cable.
    - macOS: Garmin watches use MTP, so they do not show up in Finder. Use
      [OpenMTP](https://openmtp.ganeshrvel.com/) (free) to browse the watch.
+     The Instinct 2 is the exception: it mounts as a USB drive named `GARMIN`.
    - Windows/Linux: the watch appears as a media device in the file manager.
 3. Copy the `.prg` into the `GARMIN/APPS/` folder on the watch.
 4. Unplug. The app appears under apps; add **Claude Usage** to your glance
